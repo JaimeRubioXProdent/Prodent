@@ -685,6 +685,7 @@ a,button,summary{touch-action:manipulation}
 .news-card:hover{transform:translateY(-6px);border-color:var(--color-caramel-light);box-shadow:0 14px 28px rgba(36,29,26,.08)}
 .news-img{aspect-ratio:4/3;background:#ede5da;overflow:hidden}
 .news-img img{width:100%;height:100%;object-fit:cover;display:block;transition:transform .45s ease}
+.news-img video{width:100%;height:100%;object-fit:cover;display:block;background:#000}
 .news-card:hover .news-img img{transform:scale(1.06)}
 .news-body{padding:22px 22px 26px}
 .news-date{font-size:12px;font-weight:600;letter-spacing:1.5px;text-transform:uppercase;color:var(--color-caramel);margin-bottom:8px;display:block}
@@ -2285,7 +2286,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
   window.PRODENT_SB
     .from('novedades')
-    .select('id,titulo,descripcion,imagen_url,fecha')
+    .select('id,titulo,descripcion,imagen_url,fecha,media_tipo')
     .eq('publicado', true)
     .order('fecha', { ascending: false })
     .order('created_at', { ascending: false })
@@ -2298,8 +2299,10 @@ document.addEventListener('DOMContentLoaded', function () {
       grid.innerHTML = res.data.map(function (n) {
         return '<article class="news-card">' +
           (n.imagen_url
-            ? '<div class="news-img"><img src="' + esc(n.imagen_url) + '" alt="' + esc(n.titulo) + '" loading="lazy" decoding="async"></div>'
-            : '') +
+  ? '<div class="news-img">' + (n.media_tipo === 'video'
+      ? '<video src="' + esc(n.imagen_url) + '#t=0.1" controls playsinline preload="metadata"></video>'
+      : '<img src="' + esc(n.imagen_url) + '" alt="' + esc(n.titulo) + '" loading="lazy" decoding="async">') + '</div>'
+  : '') +
           '<div class="news-body">' +
           '<span class="news-date">' + esc(fmt(n.fecha)) + '</span>' +
           '<h3 class="news-title">' + esc(n.titulo) + '</h3>' +
