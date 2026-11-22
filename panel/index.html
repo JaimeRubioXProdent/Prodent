@@ -28,7 +28,7 @@ button.ghost{background:#f4efe7;color:#241d1a;border:1px solid #eae3d7}
 .preview{margin-top:10px;max-width:100%;border-radius:12px;display:none}
 .item{display:flex;gap:12px;align-items:center;padding:12px 0;border-bottom:1px solid #eae3d7}
 .item:last-child{border-bottom:0}
-.item img{width:56px;height:56px;object-fit:cover;border-radius:10px;background:#ede5da;flex-shrink:0}
+.item img,.item video{width:56px;height:56px;object-fit:cover;border-radius:10px;background:#ede5da;flex-shrink:0}
 .item .info{flex:1;min-width:0}
 .item .t{font-size:15px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .item .d{font-size:12.5px;color:#6e655c}
@@ -64,9 +64,10 @@ button.ghost{background:#f4efe7;color:#241d1a;border:1px solid #eae3d7}
     <input id="fecha" type="date">
     <label for="desc">Descripción</label>
     <textarea id="desc" maxlength="600" placeholder="Cuenta el caso del día..."></textarea>
-    <label for="foto">Foto (se comprime sola)</label>
-    <input id="foto" type="file" accept="image/*">
+    <label for="foto">Foto o video (la foto se comprime sola; video máx. 45 MB)</label>
+    <input id="foto" type="file" accept="image/*,video/*">
     <img id="preview" class="preview" alt="Vista previa">
+    <video id="preview-vid" class="preview" controls muted playsinline></video>
 
     <div class="row">
       <button id="btn-pub">Publicar</button>
@@ -83,33 +84,29 @@ button.ghost{background:#f4efe7;color:#241d1a;border:1px solid #eae3d7}
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script>
-/* Configuración compartida de Supabase (landing + admin).
-   La ANON KEY es pública por diseño; la seguridad la dan las políticas RLS.
-   NUNCA pongas aquí la service_role key. */
 (function () {
   var SUPABASE_URL = 'https://sjdnfhfnmzfdmdyptjrx.supabase.co';
   var SUPABASE_ANON_KEY = 'sb_publishable_DSL2VoSRjnXKV4VNV4h7-g_DaP57sKw';
 
   window.PRODENT_SB = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
     auth: {
-      persistSession: true,        // guarda la sesión en el dispositivo
-      autoRefreshToken: true,      // renueva el token solo, sin pedir login
+      persistSession: true,
+      autoRefreshToken: true,
       detectSessionInUrl: false,
       storage: window.localStorage,
       storageKey: 'prodent-owner-auth'
     }
   });
 })();
-
 </script>
 <script>
 (function () {
   var sb = window.PRODENT_SB;
   var $ = function (id) { return document.getElementById(id); };
-  var editing = null;   // objeto de la novedad en edición
+  var editing = null;
   var cache = {};
+  var MAX_VIDEO = 45 * 1024 * 1024;
 
-  // Pide al navegador no borrar el almacenamiento (ayuda a que la sesión sea permanente)
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function () {});
 
   function today() {
@@ -117,6 +114,8 @@ button.ghost{background:#f4efe7;color:#241d1a;border:1px solid #eae3d7}
     return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
   }
   function setMsg(t, cls) { var m = $('msg'); m.textContent = t || ''; m.className = 'msg ' + (cls || ''); }
+  function esVideo(f) { return !!(f && f.type && f.type.indexOf('video/') === 0); }
+  function hidePreviews() { $('preview').style.display = 'none'; $('preview-vid').style.display = 'none'; }
 
   // ---- Compresión de imagen (máx 1400px, JPEG 0.82) ----
   function compress(file) {
@@ -135,10 +134,21 @@ button.ghost{background:#f4efe7;color:#241d1a;border:1px solid #eae3d7}
     });
   }
 
+  // ---- Vista previa (foto o video) ----
   $('foto').addEventListener('change', function () {
-    var f = this.files[0], p = $('preview');
-    if (!f) { p.style.display = 'none'; return; }
-    p.src = URL.createObjectURL(f); p.style.display = 'block';
+    var f = this.files[0];
+    hidePreviews();
+    if (!f) return;
+    if (esVideo(f)) {
+      if (f.size > MAX_VIDEO) { setMsg('El video pesa más de 45 MB. Comprímelo o grábalo en 720p.', 'err'); this.value = ''; return; }
+      setMsg('');
+      $('preview-vid').src = URL.createObjectURL(f);
+      $('preview-vid').style.display = 'block';
+    } else {
+      setMsg('');
+      $('preview').src = URL.createObjectURL(f);
+      $('preview').style.display = 'block';
+    }
   });
 
   // ---- Sesión ----
@@ -149,7 +159,6 @@ button.ghost{background:#f4efe7;color:#241d1a;border:1px solid #eae3d7}
     $('panel').classList.toggle('hidden', !on);
     if (on) { if (!editing) $('fecha').value = today(); cargar(); }
   }
-  // Reacciona a renovaciones/cierres de sesión
   sb.auth.onAuthStateChange(function (ev) { if (ev === 'SIGNED_OUT') check(); });
 
   $('btn-login').onclick = async function () {
@@ -168,7 +177,8 @@ button.ghost{background:#f4efe7;color:#241d1a;border:1px solid #eae3d7}
   function resetForm() {
     editing = null;
     $('titulo').value = ''; $('desc').value = ''; $('foto').value = '';
-    $('preview').style.display = 'none'; $('fecha').value = today();
+    hidePreviews(); $('preview-vid').removeAttribute('src');
+    $('fecha').value = today();
     $('form-title').textContent = 'Nueva novedad';
     $('btn-pub').textContent = 'Publicar';
     $('btn-cancel').classList.add('hidden');
@@ -181,20 +191,30 @@ button.ghost{background:#f4efe7;color:#241d1a;border:1px solid #eae3d7}
     var btn = this;
     var titulo = $('titulo').value.trim(), desc = $('desc').value.trim();
     if (!titulo || !desc) { setMsg('Falta el título o la descripción', 'err'); return; }
-    btn.disabled = true; setMsg('Guardando…');
+    btn.disabled = true; setMsg('Guardando… (los videos pueden tardar un poco)');
     try {
       var url = editing ? editing.imagen_url : null;
+      var tipo = editing ? (editing.media_tipo || 'imagen') : 'imagen';
       var file = $('foto').files[0];
       if (file) {
-        var blob = await compress(file);
-        var path = Date.now() + '-' + Math.random().toString(36).slice(2, 8) + '.jpg';
-        var up = await sb.storage.from('novedades').upload(path, blob, { cacheControl: '31536000', contentType: 'image/jpeg' });
+        var vid = esVideo(file), body, ext, ct;
+        if (vid) {
+          if (file.size > MAX_VIDEO) throw new Error('El video pesa más de 45 MB');
+          body = file;
+          ext = (file.name.split('.').pop() || 'mp4').toLowerCase();
+          ct = file.type || 'video/mp4';
+        } else {
+          body = await compress(file); ext = 'jpg'; ct = 'image/jpeg';
+        }
+        var path = Date.now() + '-' + Math.random().toString(36).slice(2, 8) + '.' + ext;
+        var up = await sb.storage.from('novedades').upload(path, body, { cacheControl: '31536000', contentType: ct });
         if (up.error) throw up.error;
         var newUrl = sb.storage.from('novedades').getPublicUrl(path).data.publicUrl;
         if (editing && editing.imagen_url) await sb.storage.from('novedades').remove([fileName(editing.imagen_url)]);
         url = newUrl;
+        tipo = vid ? 'video' : 'imagen';
       }
-      var payload = { titulo: titulo, descripcion: desc, fecha: $('fecha').value || today(), imagen_url: url };
+      var payload = { titulo: titulo, descripcion: desc, fecha: $('fecha').value || today(), imagen_url: url, media_tipo: tipo };
       var r = editing
         ? await sb.from('novedades').update(payload).eq('id', editing.id)
         : await sb.from('novedades').insert(payload);
@@ -214,7 +234,10 @@ button.ghost{background:#f4efe7;color:#241d1a;border:1px solid #eae3d7}
     r.data.forEach(function (n) {
       cache[n.id] = n;
       var row = document.createElement('div'); row.className = 'item';
-      var img = document.createElement('img'); if (n.imagen_url) img.src = n.imagen_url; img.alt = '';
+      var img = document.createElement(n.media_tipo === 'video' ? 'video' : 'img');
+      if (n.media_tipo === 'video') { img.muted = true; img.preload = 'metadata'; img.setAttribute('playsinline', ''); }
+      else img.alt = '';
+      if (n.imagen_url) img.src = n.imagen_url + (n.media_tipo === 'video' ? '#t=0.1' : '');
       var info = document.createElement('div'); info.className = 'info';
       var t = document.createElement('div'); t.className = 't'; t.textContent = n.titulo;
       if (!n.publicado) { var tg = document.createElement('span'); tg.className = 'tag'; tg.textContent = 'Oculta'; t.appendChild(tg); }
@@ -242,11 +265,15 @@ button.ghost{background:#f4efe7;color:#241d1a;border:1px solid #eae3d7}
     var n = cache[id]; if (!n) return;
     editing = n;
     $('titulo').value = n.titulo; $('desc').value = n.descripcion; $('fecha').value = n.fecha; $('foto').value = '';
-    if (n.imagen_url) { $('preview').src = n.imagen_url; $('preview').style.display = 'block'; } else $('preview').style.display = 'none';
+    hidePreviews();
+    if (n.imagen_url) {
+      if (n.media_tipo === 'video') { $('preview-vid').src = n.imagen_url; $('preview-vid').style.display = 'block'; }
+      else { $('preview').src = n.imagen_url; $('preview').style.display = 'block'; }
+    }
     $('form-title').textContent = 'Editando novedad';
     $('btn-pub').textContent = 'Guardar cambios';
     $('btn-cancel').classList.remove('hidden');
-    setMsg('Si no eliges foto nueva, se conserva la actual.');
+    setMsg('Si no eliges archivo nuevo, se conserva el actual.');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
